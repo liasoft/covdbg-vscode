@@ -18,7 +18,7 @@ Use the Node.js version in `.nvmrc` and npm scripts in `package.json` as the sou
 - `npm run compile` checks VS Code manifest versions, typechecks, and bundles the extension.
 - `npm run build` additionally prepares the portable runtime, downloading a fresh portable archive on every build.
 - `npm run watch` runs the watch bundler; F5 launches the VS Code Extension Development Host.
-- For code changes, run relevant checks: `npm run typecheck`, `npm run lint`, and `npm test`. The test lifecycle compiles the extension and tests automatically.
+- For code changes, `npm run typecheck` and `npm run lint` are fine locally. Agents do not run `npm test`, `npm run test:coverage`, `npm run build` or `npm run package` locally: push a branch and open a pull request, `PR Validation` (`.github/workflows/pr.yml`) runs them. Follow it with `gh pr checks --watch` and read failures with `gh run view --log-failed`. The test lifecycle compiles the extension and tests automatically.
 - `npm run test:coverage` runs tests with coverage; `npm run format:check` checks formatting.
 - PR validation also checks VS Code manifest versions, builds, and packages with `npm run package`. See `.github/workflows/pr.yml` for the full workflow.
 
