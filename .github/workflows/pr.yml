@@ -69,3 +69,29 @@ jobs:
           name: covdbg-vsix-pr-${{ github.event.pull_request.number || inputs.pull-request }}
           path: "*.vsix"
           if-no-files-found: error
+
+  # The check run of a dispatched run is not attached to the pull request, so
+  # it does not count as the required validate check. A commit status named
+  # validate on the validated commit does.
+  report:
+    needs: validate
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report validate status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULT: ${{ needs.validate.result }}
+          TARGET_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then
+            state=success
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" \
+            -f context=validate \
+            -f description="PR Validation (dispatched): $RESULT" \
+            -f target_url="$TARGET_URL"
