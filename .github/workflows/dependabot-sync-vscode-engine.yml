@@ -13,6 +13,7 @@ on:
       - main
 
 permissions:
+  actions: write
   contents: write
   pull-requests: read
 
@@ -49,8 +50,16 @@ jobs:
         if: steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'
         run: npm run sync:vscode-engine
 
-      - name: Commit synced manifest
+      # A push with GITHUB_TOKEN starts no pull_request run, so the required
+      # validate check would be missing on the new head. Dispatching PR
+      # Validation on the branch makes it report there.
+      - name: Commit synced manifest and validate it
         if: steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if git diff --quiet -- package.json package-lock.json; then
             echo "VS Code manifest versions already in sync."
@@ -62,3 +71,4 @@ jobs:
           git add package.json package-lock.json
           git commit -m "chore: sync VS Code engine with @types/vscode"
           git push
+          gh workflow run pr.yml --ref "$HEAD_REF" -f pull-request="$PR_NUMBER"
