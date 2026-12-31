@@ -7,25 +7,64 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to validate against package.json, e.g. v0.3.0"
-        required: true
-
-permissions:
-  contents: write
+        description: "Leave blank to verify Marketplace OIDC only. Enter a tag (e.g. v0.3.0) to publish."
+        type: string
+        required: false
 
 concurrency:
-  group: release-${{ github.event.inputs.release_tag || github.ref_name }}
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.release_tag || 'verify-oidc' }}
   cancel-in-progress: false
 
 jobs:
+  verify-oidc:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # verify-pat has no --oidc option. Use the same exchange as vsce publish without uploading a VSIX.
+      - name: Verify Marketplace token exchange
+        run: |
+          node --input-type=module <<'NODE'
+          import { getOIDCCredential } from '@vscode/vsce/out/oidc.js';
+          import manifest from './package.json' with { type: 'json' };
+          const { publisher } = manifest;
+          try {
+            await getOIDCCredential(publisher);
+          } catch (err) {
+            // vsce appends server response text after the HTTP status. Keep the
+            // operation and status, but never dump a response, headers or tokens.
+            const status = err.statusCode ?? err.response?.status;
+            const statusText = err.statusMessage ?? err.response?.statusText;
+            const http = status ? ` (HTTP ${[status, statusText].filter(Boolean).join(' ')})` : '';
+            const [message, detail] = err.message.split(/: |[\r\n]/, 2);
+            const safeDetail = detail && /^[\w .,()'/-]+$/.test(detail)
+              && !/authorization|bearer|federatedtoken|credential|cookie|header|[\w-]{32,}/i.test(detail);
+            console.error(`OIDC verification failed for ${publisher}: ${message}${http}${safeDetail ? `: ${detail}` : ''}`);
+            process.exit(1);
+          }
+          console.log(`Marketplace OIDC exchange succeeded for ${publisher}. Nothing was published.`);
+          NODE
+
   release:
+    if: github.event_name == 'push' || inputs.release_tag != ''
     # Windows, so packaging can check each bundled covdbg's version and architecture before it ships.
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
     defaults:
       run:
         shell: bash
-    env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
     steps:
       - name: Checkout
@@ -42,19 +81,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Resolve release tag
-        id: release_tag
-        env:
-          INPUT_TAG: ${{ github.event.inputs.release_tag }}
-        run: |
-          if [ -n "$INPUT_TAG" ]; then
-            echo "value=$INPUT_TAG" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Verify tag matches package version
-        run: node ./scripts/verifyReleaseVersion.js "${{ steps.release_tag.outputs.value }}"
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: node ./scripts/verifyReleaseVersion.js "$RELEASE_TAG"
 
       - name: Lint
         run: npm run lint
@@ -71,12 +101,6 @@ jobs:
 
       - name: Publish to VS Code Marketplace
         run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "VSCE_PAT secret is not configured."
-            echo "Create an Azure DevOps PAT with Marketplace (Manage) scope and add it as the VSCE_PAT GitHub Actions secret."
-            exit 1
-          fi
-
           mapfile -t VSIX_PATHS < <(find . -maxdepth 1 -type f -name '*.vsix' | sort)
 
           if [ "${#VSIX_PATHS[@]}" -ne 2 ]; then
@@ -84,7 +108,7 @@ jobs:
             exit 1
           fi
 
-          npx @vscode/vsce publish --packagePath "${VSIX_PATHS[@]}" -p "$VSCE_PAT"
+          npx @vscode/vsce publish --oidc --packagePath "${VSIX_PATHS[@]}"
 
       - name: Generate SHA256 checksum
         run: sha256sum *.vsix > SHA256SUMS.txt
@@ -92,7 +116,7 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
-          tag_name: ${{ steps.release_tag.outputs.value }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           generate_release_notes: true
           files: |
             *.vsix

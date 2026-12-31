@@ -154,16 +154,16 @@ The release workflow then:
 - publishes both VSIXs to the VS Code Marketplace
 - creates a GitHub Release and uploads both `.vsix` files plus `SHA256SUMS.txt`
 
-Before using the workflow for a real release, configure this repository secret:
+Before the first release, open [Manage Publishers](https://marketplace.visualstudio.com/manage), select the `covdbg` publisher and add a GitHub Actions policy under **Trusted Publishing**. Configure it once with these values:
 
-- `VSCE_PAT`: Azure DevOps Personal Access Token for the Marketplace publisher in `package.json`, created with `Organization: All accessible organizations` and `Marketplace: Manage` scope.
+- Owner: `liasoft`
+- Repository: `covdbg-vscode`
+- Workflow filename: `release.yml`
+- Environment: leave blank
 
-Marketplace prerequisites:
+The release job uses `id-token: write` so `vsce publish --oidc` can authenticate with a short-lived GitHub Actions token. No Marketplace secret is needed in GitHub.
 
-- the `publisher` field in `package.json` must already exist in the Visual Studio Marketplace
-- the PAT must belong to an account that can publish for that publisher
-
-Once the secret is present, a `vX.Y.Z` tag will both publish the extension to the VS Code Marketplace and attach the same VSIXs to the GitHub release.
+To check the policy without publishing, open **Actions > Release VSIX > Run workflow**, select the branch containing the workflow and **leave the release tag blank**. Only `verify-oidc` runs. It checks that the Marketplace accepts the GitHub identity and returns a credential for `covdbg`, then discards it. A green check confirms the exchange, not a VSIX upload. Entering a release tag instead starts a real release.
 
 Use this check locally, on Windows, before tagging:
 
