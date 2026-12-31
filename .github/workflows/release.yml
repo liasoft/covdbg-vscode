@@ -40,9 +40,16 @@ jobs:
           const { publisher } = manifest;
           try {
             await getOIDCCredential(publisher);
-          } catch {
-            // The upstream error may contain a response body. Never log it.
-            console.error(`Marketplace OIDC exchange failed for ${publisher}. Check the Trusted Publishing policy.`);
+          } catch (err) {
+            // vsce appends server response text after the HTTP status. Keep the
+            // operation and status, but never dump a response, headers or tokens.
+            const status = err.statusCode ?? err.response?.status;
+            const statusText = err.statusMessage ?? err.response?.statusText;
+            const http = status ? ` (HTTP ${[status, statusText].filter(Boolean).join(' ')})` : '';
+            const [message, detail] = err.message.split(/: |[\r\n]/, 2);
+            const safeDetail = detail && /^[\w .,()'/-]+$/.test(detail)
+              && !/authorization|bearer|federatedtoken|credential|cookie|header|[\w-]{32,}/i.test(detail);
+            console.error(`OIDC verification failed for ${publisher}: ${message}${http}${safeDetail ? `: ${detail}` : ''}`);
             process.exit(1);
           }
           console.log(`Marketplace OIDC exchange succeeded for ${publisher}. Nothing was published.`);
