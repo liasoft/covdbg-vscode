@@ -163,6 +163,8 @@ Before the first release, open [Manage Publishers](https://marketplace.visualstu
 
 The release job uses `id-token: write` so `vsce publish --oidc` can authenticate with a short-lived GitHub Actions token. No Marketplace secret is needed in GitHub.
 
+To check the policy without publishing, open **Actions > Release VSIX > Run workflow**, select the branch containing the workflow and **leave the release tag blank**. Only `verify-oidc` runs. It checks that the Marketplace accepts the GitHub identity and returns a credential for `covdbg`, then discards it. A green check confirms the exchange, not a VSIX upload. Entering a release tag instead starts a real release.
+
 Use this check locally, on Windows, before tagging:
 
 ```bash
