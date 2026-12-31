@@ -10,9 +10,6 @@ on:
         description: "Release tag to validate against package.json, e.g. v0.3.0"
         required: true
 
-permissions:
-  contents: write
-
 concurrency:
   group: release-${{ github.event.inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
@@ -21,11 +18,12 @@ jobs:
   release:
     # Windows, so packaging can check each bundled covdbg's version and architecture before it ships.
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
     defaults:
       run:
         shell: bash
-    env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
     steps:
       - name: Checkout
@@ -71,12 +69,6 @@ jobs:
 
       - name: Publish to VS Code Marketplace
         run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "VSCE_PAT secret is not configured."
-            echo "Create an Azure DevOps PAT with Marketplace (Manage) scope and add it as the VSCE_PAT GitHub Actions secret."
-            exit 1
-          fi
-
           mapfile -t VSIX_PATHS < <(find . -maxdepth 1 -type f -name '*.vsix' | sort)
 
           if [ "${#VSIX_PATHS[@]}" -ne 2 ]; then
@@ -84,7 +76,7 @@ jobs:
             exit 1
           fi
 
-          npx @vscode/vsce publish --packagePath "${VSIX_PATHS[@]}" -p "$VSCE_PAT"
+          npx @vscode/vsce publish --oidc --packagePath "${VSIX_PATHS[@]}"
 
       - name: Generate SHA256 checksum
         run: sha256sum *.vsix > SHA256SUMS.txt
